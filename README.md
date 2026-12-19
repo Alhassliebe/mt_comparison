@@ -25,21 +25,36 @@ Dev: 10 segments per text type, used for all design choices. Test: 50 segments p
 ## Repository layout
 
 ```
-src/
-  create_datasets.py     # builds data/<lang>/{dev,test}.jsonl (provided with the assignment)
-  agent_translation.py   # LLM helpers and the agentic translator D/D0 (provided with the assignment)
-data/                    # generated, not tracked
-outputs/<lang>/<split>/  # one JSONL file per system, plus settings.json
+mt_comparison.ipynb      main notebook: Tasks 1 to 5 in order (Colab, T4 GPU)
+src/create_datasets.py   builds data/ru/{dev,test}.jsonl (provided with the assignment, LANG = "ru")
+src/agent_translation.py LLM helpers and the agentic translator D/D0 (provided with the assignment)
+src/data.py              paths and loading of the splits
+src/run.py               generic translation loop: resume, error handling, settings.json
+src/systems.py           wrappers of A1, A2 (NMT) and B, C (Qwen3-4B), second opinion for the agent
+src/evaluate.py          BLEU, chrF++, COMET-22, CometKiwi-22, paired bootstrap, sanity checks, human evaluation sheet
+src/analysis.py          thinking traces of C, behaviour of the agent
+data/ru/                 evaluation data (20 dev and 100 test segments)
+outputs/ru/<split>/      one JSONL file per system, plus settings.json
+results/                 segment scores, tables, human evaluation, metric signatures
+report/                  report
 ```
 
 ## Running
 
-Everything runs on a free Colab T4 GPU.
+[Open the notebook in Colab](https://colab.research.google.com/github/Alhassliebe/mt_comparison/blob/main/mt_comparison.ipynb)
+with a T4 GPU.
 
-1. Install the dependencies (`pip install -r requirements.txt`) and restart the runtime.
-2. Store a Hugging Face token as the Colab secret `HF_TOKEN` and accept the licence of [`Unbabel/wmt22-cometkiwi-da`](https://huggingface.co/Unbabel/wmt22-cometkiwi-da).
-3. Set `LANG` in `src/create_datasets.py` and run it to build the data.
+1. Store a Hugging Face token as the Colab secret `HF_TOKEN` and accept the licence of
+   [`Unbabel/wmt22-cometkiwi-da`](https://huggingface.co/Unbabel/wmt22-cometkiwi-da).
+2. Run the first cell: it installs the dependencies and restarts the runtime. Then run all cells.
+
+The notebook keeps `data/`, `outputs/` and `results/` in `MyDrive/mt_comparison` on Google Drive. A system whose
+output file is complete is skipped, so after a disconnection the notebook can simply be run again.
+The NMT outputs (A1, A2) in the repository were produced on CPU; the LLM systems need the GPU.
+
+Locally: `pip install -r requirements.txt`, then `python src/create_datasets.py` from the repository root.
 
 ## Status
 
-Work in progress.
+Data, NMT systems (A1, A2), loop, wrappers and evaluation code are done; the LLM systems (B, C, D, D0) and the
+evaluation on test are run from the notebook.
