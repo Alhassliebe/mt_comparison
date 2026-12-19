@@ -1,0 +1,98 @@
+{
+  "A1_opus_para": {
+    "model": "Helsinki-NLP/opus-mt-ru-en",
+    "src_lang": null,
+    "split_sentences": false,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 0.17,
+    "date": "2026-12-19T20:00:55",
+    "python": "3.12.3"
+  },
+  "A2_nllb_para": {
+    "model": "facebook/nllb-200-distilled-600M",
+    "src_lang": "rus_Cyrl",
+    "split_sentences": false,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 1.03,
+    "date": "2026-12-19T20:02:08",
+    "python": "3.12.3"
+  },
+  "A1_opus_sent": {
+    "model": "Helsinki-NLP/opus-mt-ru-en",
+    "src_lang": null,
+    "split_sentences": true,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 0.1,
+    "date": "2026-12-19T20:02:17",
+    "python": "3.12.3"
+  },
+  "A2_nllb_sent": {
+    "model": "facebook/nllb-200-distilled-600M",
+    "src_lang": "rus_Cyrl",
+    "split_sentences": true,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 0.76,
+    "date": "2026-12-19T20:03:04",
+    "python": "3.12.3"
+  },
+  "A1_opus": {
+    "model": "Helsinki-NLP/opus-mt-ru-en",
+    "src_lang": null,
+    "split_sentences": true,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 0.1,
+    "date": "2026-12-19T20:04:42",
+    "python": "3.12.3"
+  },
+  "A2_nllb": {
+    "model": "facebook/nllb-200-distilled-600M",
+    "src_lang": "rus_Cyrl",
+    "split_sentences": true,
+    "decoding": {
+      "num_beams": 4,
+      "max_new_tokens": 512
+    },
+    "batch_size": 16,
+    "device": "cpu",
+    "n_segments": 20,
+    "failed_segments": 0,
+    "wall_time_min": 0.81,
+    "date": "2026-12-19T20:06:07",
+    "python": "3.12.3"
+  }
+}

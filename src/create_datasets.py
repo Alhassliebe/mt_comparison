@@ -7,7 +7,7 @@ import pandas as pd
 from datasets import load_dataset, get_dataset_config_names
 from huggingface_hub import hf_hub_download, model_info
 
-LANG = "fr"            # your source language: a key of LANGUAGES below
+LANG = "ru"            # source language of this project: a key of LANGUAGES below
 SEED = 42
 N_DEV, N_TEST = 10, 50 # segments per text type
 MAX_REF_WORDS = 150    # leave out very long paragraphs (generation cost)
