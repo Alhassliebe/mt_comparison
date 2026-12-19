@@ -1,0 +1,8 @@
+unbabel-comet==2.2.7
+transformers>=4.51,<5
+datasets>=3,<4
+numpy<2
+sacrebleu>=2.4
+pysbd
+accelerate
+sentencepiece
