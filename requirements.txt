@@ -6,3 +6,4 @@ sacrebleu>=2.4
 pysbd
 accelerate
 sentencepiece
+openpyxl

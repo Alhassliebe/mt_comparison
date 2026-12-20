@@ -189,11 +189,16 @@ def worst_outputs(seg: pd.DataFrame, system: str, n: int = 5, metric: str = "com
 
 # ---- human evaluation ----------------------------------------------------------------------------------------
 
+SEVERITIES = ["minor", "major", "critical"]
+WEIGHTS = {"minor": 1, "major": 5, "critical": 10}
+
+
 def make_blind_sheet(seg: pd.DataFrame, n_per_type: int = 10, seed: int = 42, lang: str = LANG) -> pd.DataFrame:
     """Shuffled sheet for blind annotation of n_per_type test segments per text type x all systems.
 
     Writes results/human_eval/<lang>/sheet.csv (what the annotator sees) and key.csv (item -> system).
-    Columns minor/major/critical are left empty for the annotator (number of errors of each severity).
+    The final columns minor/major/critical are filled by the annotator (number of errors of each severity, see
+    results/human_eval/GUIDELINES.md); the judge_* columns receive the suggestions of an LLM judge (add_judge).
     """
     rng = np.random.default_rng(seed)
     chosen = []
@@ -204,23 +209,72 @@ def make_blind_sheet(seg: pd.DataFrame, n_per_type: int = 10, seed: int = 42, la
     items["item"] = [f"H{i:03d}" for i in range(len(items))]
     out_dir = RESULTS_DIR / "human_eval" / lang
     out_dir.mkdir(parents=True, exist_ok=True)
-    sheet = items[["item", "source", "reference", "hyp"]].assign(minor="", major="", critical="", comment="")
-    # Sort by source so that the annotator sees all translations of one segment together (in shuffled order).
+    sheet = items[["item", "source", "hyp", "reference"]].assign(
+        judge_minor="", judge_major="", judge_critical="", judge_errors="", minor="", major="", critical="",
+        comment="")
+    # Sorted by source, so that all translations of one segment are next to each other (in shuffled order).
     sheet = sheet.assign(_src=items["id"]).sort_values(["_src", "item"]).drop(columns="_src")
     sheet.to_csv(out_dir / "sheet.csv", index=False)
     items[["item", "id", "system", "text_type"]].to_csv(out_dir / "key.csv", index=False)
     return sheet
 
 
-def load_human_eval(lang: str = LANG, weights: dict | None = None) -> pd.DataFrame:
-    """Join the filled sheet with the key; adds an MQM-style penalty (minor 1, major 5, critical 10)."""
-    weights = weights or {"minor": 1, "major": 5, "critical": 10}
+def add_judge(lang: str = LANG) -> pd.DataFrame:
+    """Copy the LLM judge's suggestions (judge.csv: item, judge_minor, judge_major, judge_critical, judge_errors)
+    into sheet.csv, and write sheet.xlsx for annotation. Final human columns are left untouched."""
     out_dir = RESULTS_DIR / "human_eval" / lang
-    sheet = pd.read_csv(out_dir / "sheet.csv").merge(pd.read_csv(out_dir / "key.csv"), on="item")
-    for sev in weights:
-        sheet[sev] = pd.to_numeric(sheet[sev], errors="coerce").fillna(0).astype(int)
-    sheet["penalty"] = sum(sheet[s] * w for s, w in weights.items())
+    sheet = pd.read_csv(out_dir / "sheet.csv", keep_default_na=False, dtype=str)
+    judge = pd.read_csv(out_dir / "judge.csv", keep_default_na=False, dtype=str).set_index("item")
+    for col in ["judge_minor", "judge_major", "judge_critical", "judge_errors"]:
+        sheet[col] = sheet["item"].map(judge[col]).fillna("")
+    sheet.to_csv(out_dir / "sheet.csv", index=False)
+    export_sheet_xlsx(sheet, out_dir / "sheet.xlsx")
     return sheet
+
+
+def export_sheet_xlsx(sheet: pd.DataFrame, path) -> None:
+    """Readable spreadsheet: wrapped text, wide text columns, frozen header, judge columns in grey."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        sheet.to_excel(writer, index=False, sheet_name="annotation")
+        ws = writer.sheets["annotation"]
+        widths = {"item": 7, "source": 55, "hyp": 55, "reference": 45, "judge_errors": 50, "comment": 40}
+        grey = PatternFill("solid", fgColor="EEEEEE")
+        for j, col in enumerate(sheet.columns, start=1):
+            letter = ws.cell(row=1, column=j).column_letter
+            ws.column_dimensions[letter].width = widths.get(col, 9)
+            ws.cell(row=1, column=j).font = Font(bold=True)
+            for i in range(2, len(sheet) + 2):
+                cell = ws.cell(row=i, column=j)
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
+                if col.startswith("judge_"):
+                    cell.fill = grey
+        ws.freeze_panes = "B2"
+
+
+def load_human_eval(lang: str = LANG, path=None) -> pd.DataFrame:
+    """Join the annotated sheet (CSV or XLSX) with the key; adds the MQM-style penalty of the human annotation
+    (penalty) and of the judge (judge_penalty)."""
+    out_dir = RESULTS_DIR / "human_eval" / lang
+    path = path or (out_dir / "sheet.xlsx" if (out_dir / "sheet.xlsx").exists() else out_dir / "sheet.csv")
+    sheet = pd.read_excel(path) if str(path).endswith(".xlsx") else pd.read_csv(path)
+    sheet = sheet.merge(pd.read_csv(out_dir / "key.csv"), on="item")
+    for prefix in ("", "judge_"):
+        for sev in SEVERITIES:
+            sheet[prefix + sev] = pd.to_numeric(sheet[prefix + sev], errors="coerce").fillna(0).astype(int)
+        sheet[prefix + "penalty"] = sum(sheet[prefix + s] * w for s, w in WEIGHTS.items())
+    return sheet
+
+
+def judge_agreement(human: pd.DataFrame) -> dict:
+    """Agreement between the LLM judge and the final human annotation, per output."""
+    same = {sev: float((human[sev] == human["judge_" + sev]).mean()) for sev in SEVERITIES}
+    return {"exact_counts": float((human[SEVERITIES].to_numpy() == human[["judge_" + s for s in SEVERITIES]]
+                                   .to_numpy()).all(axis=1).mean()),
+            **{f"same_{k}": v for k, v in same.items()},
+            "kendall_penalty": float(human["penalty"].corr(human["judge_penalty"], method="kendall")),
+            "mean_penalty_human": float(human["penalty"].mean()),
+            "mean_penalty_judge": float(human["judge_penalty"].mean())}
 
 
 def save_table(df: pd.DataFrame, name: str, lang: str = LANG, split: str = "test") -> None:

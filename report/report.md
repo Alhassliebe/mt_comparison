@@ -124,7 +124,10 @@ Every difference called real has a 95 % confidence interval from a paired bootst
 segments, the same indices for both systems) that excludes 0. Sanity checks count empty, truncated, failed,
 untranslated (more than 20 % Cyrillic letters) and extreme-length outputs (length ratio to the reference outside
 [0.5, 2]); the five worst outputs of each system were read. Human evaluation: 10 test segments per text type × 6
-systems, shuffled with system names hidden, counting minor, major and critical errors (MQM-style penalty 1/5/10).
+systems, shuffled with system names hidden, counting minor, major and critical errors against the source
+(MQM-style penalty 1/5/10; guidelines in `results/human_eval/GUIDELINES.md`). An LLM judge pre-annotated the sheet
+with the same guidelines, without the key; the final counts are the human annotator's, who first formed her own
+judgement and then kept, changed or rejected each suggestion. We report the agreement between judge and human.
 
 [Signatures: to be filled from `results/signatures.json`.]
 
