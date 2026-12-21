@@ -4,6 +4,7 @@ All results are computed separately for each text type. Segment scores are cache
 results/scores/<lang>/<split>/<system>.jsonl, so that the neural metrics run once per output file.
 """
 
+import gc
 import hashlib
 import json
 import re
@@ -43,11 +44,21 @@ def signatures() -> dict:
 
 
 def load_comet(name: str):
-    """Load a COMET checkpoint once per session (the QE model can be shared with the agent)."""
+    """Load a COMET checkpoint and keep it until unload_comet (the QE model is shared with the agent)."""
     if name not in _comet_models:
         from comet import download_model, load_from_checkpoint
         _comet_models[name] = load_from_checkpoint(download_model(name))
     return _comet_models[name]
+
+
+def unload_comet(name: str | None = None) -> None:
+    """Free one COMET model (or all). Each takes about 2.3 GB of RAM and twice that while loading: keeping
+    COMET-22 and CometKiwi in memory together crashes the 12 GB of a free Colab session."""
+    for key in [name] if name else list(_comet_models):
+        _comet_models.pop(key, None)
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def comet_scores(srcs: list[str], hyps: list[str], refs: list[str] | None = None, model_name: str = COMET_MODEL,
@@ -91,22 +102,53 @@ def _hash(texts: list[str]) -> str:
     return hashlib.md5("\x1e".join(texts).encode("utf-8")).hexdigest()
 
 
+def _score_cache(split: str, name: str, lang: str):
+    return RESULTS_DIR / "scores" / lang / split / f"{name}.jsonl"
+
+
+def _cached_neural(split: str, name: str, hyps: list[str], lang: str) -> pd.DataFrame | None:
+    """COMET and CometKiwi scores of an output file, if they were computed for exactly these hypotheses."""
+    path = _score_cache(split, name, lang)
+    cached = read_jsonl(path) if path.exists() else []
+    if cached and cached[0].get("hyp_hash") == _hash(hyps) and cached[0].get("comet") is not None:
+        return pd.DataFrame(cached)[["id", "comet", "kiwi"]]
+    return None
+
+
+def compute_neural(split: str, names: list[str], lang: str = LANG) -> None:
+    """Score with COMET-22, then with CometKiwi, every system that has no cached scores yet.
+
+    One metric model at a time: all systems are scored with COMET-22, the model is freed, then CometKiwi is loaded.
+    """
+    data = load_split(split, lang)
+    outs = load_outputs(split, names, lang)
+    hyps = {n: [o["hyp"] for o in outs[n]] for n in names}
+    todo = [n for n in names if _cached_neural(split, n, hyps[n], lang) is None]
+    if not todo:
+        return
+    srcs, refs = data["source"].tolist(), data["reference"].tolist()
+    scores = {n: {} for n in todo}
+    for metric, model_name, with_ref in (("comet", COMET_MODEL, True), ("kiwi", KIWI_MODEL, False)):
+        for n in todo:
+            scores[n][metric] = comet_scores(srcs, hyps[n], refs if with_ref else None, model_name)
+        unload_comet(model_name)
+    for n in todo:
+        path = _score_cache(split, n, lang)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_jsonl([{"hyp_hash": _hash(hyps[n]), "id": i, "comet": c, "kiwi": k}
+                     for i, c, k in zip(data["id"], scores[n]["comet"], scores[n]["kiwi"])], path)
+
+
 def score_system(split: str, name: str, lang: str = LANG, with_neural: bool = True) -> pd.DataFrame:
     """One row per segment: metadata, hyp, sentence BLEU and chrF++, COMET, CometKiwi, cost, sanity flags."""
     data = load_split(split, lang)
     outs = load_outputs(split, [name], lang)[name]
     hyps = [o["hyp"] for o in outs]
-    cache = RESULTS_DIR / "scores" / lang / split / f"{name}.jsonl"
-    cached = read_jsonl(cache) if cache.exists() else []
-    if cached and cached[0].get("hyp_hash") == _hash(hyps) and (cached[0].get("comet") is not None or not with_neural):
-        neural = pd.DataFrame(cached)[["id", "comet", "kiwi"]]
+    if with_neural:
+        compute_neural(split, [name], lang)
+        neural = _cached_neural(split, name, hyps, lang)
     else:
-        srcs, refs = data["source"].tolist(), data["reference"].tolist()
-        comet = comet_scores(srcs, hyps, refs, COMET_MODEL) if with_neural else [None] * len(hyps)
-        kiwi = comet_scores(srcs, hyps, None, KIWI_MODEL) if with_neural else [None] * len(hyps)
-        neural = pd.DataFrame({"id": data["id"], "comet": comet, "kiwi": kiwi})
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        write_jsonl([{"hyp_hash": _hash(hyps), **r} for r in neural.to_dict("records")], cache)
+        neural = pd.DataFrame({"id": data["id"], "comet": None, "kiwi": None})
     bleu, chrf = bleu_metric(sentence=True), chrf_metric()
     rows = []
     for (_, seg), out in zip(data.iterrows(), outs):
@@ -125,6 +167,7 @@ def evaluate(split: str, system_names: list[str], lang: str = LANG) -> tuple[pd.
 
     Checks that every system was evaluated on exactly the same segments.
     """
+    compute_neural(split, system_names, lang)
     seg = pd.concat([score_system(split, n, lang) for n in system_names], ignore_index=True)
     ids = {n: tuple(g["id"]) for n, g in seg.groupby("system")}
     assert len(set(ids.values())) == 1, "systems were not evaluated on the same segments"
